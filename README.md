@@ -5,19 +5,16 @@ AI agent (opencode, Kilo, omp) gửi code gợi ý thành **file ảo** thay vì
 ## Yêu cầu
 Node 22 trở lên, git, và ít nhất một CLI agent.
 
-## Đóng gói (làm một lần trên máy đang có code)
+## Phát hành
+GitHub Actions (`.github/workflows/release.yml`) tự build và đính kèm file `.tgz` vào Release mỗi khi bạn push tag `v*`.
+
 ```bash
-cd ~/scaffold-viewer
-npm install
-npm run build            # tạo web/dist
-git init
 git add .
-git commit -m "scaffold-viewer 0.1.0"
+git commit -m "release 0.1.0"
 git tag v0.1.0
-git remote add origin git@github.com:Dev3h/scaffold-viewer.git
-git push -u origin HEAD --tags
+git push origin HEAD --tags
 ```
-`web/dist` phải được commit, nhờ vậy máy khác không cần build.
+Repo cần để public để `npx` tải được file Release. Không cần commit `web/dist`.
 
 ## Cài trên máy mới
 Chỉ cần thêm cấu hình bên dưới. CLI sẽ tự tải gói và khởi động server.
@@ -28,7 +25,7 @@ Chỉ cần thêm cấu hình bên dưới. CLI sẽ tự tải gói và khởi 
   "mcp": {
     "scaffold": {
       "type": "local",
-      "command": ["npx", "-y", "github:Dev3h/scaffold-viewer#v0.1.0", "--stdio"],
+      "command": ["npx", "-y", "--package=https://github.com/Dev3h/scaffold-viewer/releases/download/v0.1.0/scaffold-viewer-0.1.0.tgz", "scaffold-viewer", "--stdio"],
       "enabled": true,
       "timeout": 60000
     }
@@ -53,7 +50,7 @@ Dùng cùng nội dung với opencode.
     "scaffold": {
       "type": "stdio",
       "command": "npx",
-      "args": ["-y", "github:Dev3h/scaffold-viewer#v0.1.0", "--stdio"],
+      "args": ["-y", "--package=https://github.com/Dev3h/scaffold-viewer/releases/download/v0.1.0/scaffold-viewer-0.1.0.tgz", "scaffold-viewer", "--stdio"],
       "timeout": 60000
     }
   }
@@ -74,7 +71,7 @@ Trên trang xem:
 
 Trang xem sống cùng CLI. Muốn xem lại khi đã tắt CLI:
 ```bash
-npx -y github:Dev3h/scaffold-viewer#v0.1.0
+npx -y --package=https://github.com/Dev3h/scaffold-viewer/releases/download/v0.1.0/scaffold-viewer-0.1.0.tgz scaffold-viewer
 ```
 
 ## Dữ liệu
@@ -84,12 +81,12 @@ npx -y github:Dev3h/scaffold-viewer#v0.1.0
 Dữ liệu chỉ nằm trên từng máy, không đồng bộ. Hai dự án dùng trùng tên task sẽ bị gộp chung.
 
 ## Cập nhật phiên bản
-Sửa code, `npm run build`, tăng `version`, commit, tạo tag mới (`v0.1.1`), push, rồi đổi tag trong cấu hình.
+Tăng `version` trong `package.json`, commit, tạo tag cùng số, push, rồi đổi số phiên bản trong URL ở cấu hình.
 
 ## Lỗi thường gặp
-- **CLI báo timeout lần đầu:** chạy sẵn lệnh `npx` ở trên một lần để tải gói, hoặc `npm install -g github:Dev3h/scaffold-viewer#v0.1.0` rồi đổi lệnh trong cấu hình thành `scaffold-viewer --stdio`.
+- **CLI báo timeout lần đầu:** chạy sẵn lệnh `npx` ở trên một lần để tải gói, hoặc `npm install -g https://github.com/Dev3h/scaffold-viewer/releases/download/v0.1.0/scaffold-viewer-0.1.0.tgz` rồi đổi lệnh trong cấu hình thành `scaffold-viewer --stdio`.
 - **Cổng 4777 đã bị dùng:** tắt server cũ đang chạy tay.
-- **Repo private:** máy mới cần có quyền git tới repo.
+- **Không tải được gói:** kiểm tra repo đang public và workflow đã chạy xong.
 
 ## Giới hạn
 Sơ đồ chỉ phân tích các file ảo trong task. Chưa hỗ trợ Blade, `Route::apiResource`, binding interface và facade.

@@ -1,0 +1,26 @@
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Tag phải khớp version trong package.json
+        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+      - run: npm install
+      - name: Build giao diện web
+        working-directory: web
+        run: |
+          npm install
+          npm run build
+      - run: npm pack
+      - run: gh release create "$GITHUB_REF_NAME" ./*.tgz --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
