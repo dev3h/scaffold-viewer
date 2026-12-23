@@ -96,7 +96,7 @@ onMounted(() => { load(); new EventSource("/events").onmessage = load; });
           <button v-for="p in edited" :key="p" class="block w-full rounded px-2 py-1 text-left break-all" :class="diff && p === file && 'bg-sky-950'" @click="openDiff(p)">✎ {{ p }}</button>
         </template>
       </aside>
-      <CodeView v-if="view !== 'graph'" class="min-w-0 flex-1" :file="file" :text="text" :graph="graph" :line="line" :jump="jump" :changes="diff ? changes.filter((c) => c.task === task && c.path === file) : null" @open="open" />
+      <CodeView v-if="view !== 'graph'" class="min-w-0 flex-1" :file="file" :files="own" :text="text" :graph="graph" :line="line" :jump="jump" :changes="diff ? changes.filter((c) => c.task === task && c.path === file) : null" @open="open" />
       <GraphView v-if="view !== 'code'" :key="task" class="min-w-0 flex-1 border-l border-slate-800" :graph="graph" @open="open" />
     </div>
   </div>

@@ -1,8 +1,9 @@
 <script setup>
 import { computed, watch, nextTick, ref } from "vue";
 import { short } from "./util.js";
+import CodeLine from "./CodeLine.vue";
 
-const props = defineProps(["file", "text", "graph", "line", "jump", "changes"]);
+const props = defineProps(["file", "files", "text", "graph", "line", "jump", "changes"]);
 const emit = defineEmits(["open"]);
 const root = ref(null);
 
@@ -16,8 +17,37 @@ const relations = (id) => [["Nơi gọi", "to", "from"], ["Gọi", "from", "to"]
   items: props.graph.edges.filter((e) => e[mine] === id).map((e) => ({ ...props.graph.nodes.find((n) => n.id === e[other]), sure: e.sure })),
 }));
 
+const imports = computed(() => {
+  const map = new Map();
+  for (const c of props.changes ?? []) {
+    for (const m of (c.old_code + "\n" + c.new_code).matchAll(/import\s+(?:type\s+)?([\w$\s{},]+?)\s+from\s+["']([^"']+)["']/g)) {
+      for (const part of m[1].replace(/[{}]/g, "").split(",")) {
+        const name = part.trim().replace(/^type\s+/, "").split(/\s+as\s+/).pop();
+        if (name) map.set(name, m[2]);
+      }
+    }
+  }
+  return map;
+});
+
+// file ảo khớp với đường dẫn import
+function imported(name) {
+  const spec = imports.value.get(name);
+  if (!spec || !/^(\.|@\/|~\/)/.test(spec)) return null;
+  const tail = spec.replace(/^(@\/|~\/|(\.\.?\/)+)/, "");
+  const file = (props.files ?? []).find((f) => {
+    const base = f.replace(/(\/index)?\.(m?[jt]sx?|vue)$/, "");
+    return base === tail || base.endsWith("/" + tail) || f === tail || f.endsWith("/" + tail);
+  });
+  if (!file) return null;
+  const node = props.graph.nodes.find((n) => n.file === file && short(n.name) === name);
+  return { file, line: node?.line ?? 1 };
+}
+
 // nơi định nghĩa của một tên, tính từ file đang mở
 function target(name, lineText, next) {
+  const fromImport = imported(name);
+  if (fromImport) return fromImport;
   const { nodes, edges } = props.graph;
   const same = nodes.filter((n) => short(n.name) === name);
   const ids = new Set(here.value.map((n) => n.id));
@@ -29,16 +59,16 @@ function target(name, lineText, next) {
   return cls ? { file: cls.file, line: 1 } : null;
 }
 
-const lines = computed(() => {
-  const source = props.text.split("\n");
+function highlight(text) {
+  const source = text.split("\n");
   const out = [[]];
-  for (const m of props.text.matchAll(TOKEN)) {
+  for (const m of text.matchAll(TOKEN)) {
     const [value, comment, string, word] = m;
     const n = out.length;
     let cls = comment ? (value.includes("TODO") ? "text-amber-300 italic" : "text-slate-500") : string ? "text-emerald-300" : m[4] ? "text-orange-300" : "";
     let to = null;
     if (word) {
-      const next = props.text[m.index + value.length];
+      const next = text[m.index + value.length];
       cls = KEYWORDS.has(word) ? "text-fuchsia-400" : next === "(" ? "text-sky-300" : "";
       const t = KEYWORDS.has(word) ? null : target(word, source[n - 1], next);
       if (t && !(t.file === props.file && t.line === n)) to = t;
@@ -49,7 +79,8 @@ const lines = computed(() => {
     });
   }
   return out;
-});
+}
+const lines = computed(() => highlight(props.text));
 
 const defs = (n) => here.value.filter((d) => d.line === n && d.name !== props.file.split("/").pop().replace(".vue", ""));
 watch([() => props.jump, lines], async () => {
@@ -58,20 +89,52 @@ watch([() => props.jump, lines], async () => {
 });
 const copy = () => navigator.clipboard.writeText(props.text);
 
-// diff theo dòng (LCS)
-function diffLines(before, after) {
-  const a = before.split("\n"), b = after.split("\n");
+// diff theo dòng (LCS): mỗi mục là [chỉ số dòng cũ, chỉ số dòng mới]
+function diffLines(a, b) {
   const t = Array.from({ length: a.length + 1 }, () => Array(b.length + 1).fill(0));
   for (let i = a.length - 1; i >= 0; i--)
     for (let j = b.length - 1; j >= 0; j--) t[i][j] = a[i] === b[j] ? t[i + 1][j + 1] + 1 : Math.max(t[i + 1][j], t[i][j + 1]);
   const out = [];
   for (let i = 0, j = 0; i < a.length || j < b.length; ) {
-    if (i < a.length && j < b.length && a[i] === b[j]) { out.push(["", "  " + a[i++]]); j++; }
-    else if (i < a.length && (j === b.length || t[i + 1][j] >= t[i][j + 1])) out.push(["bg-red-500/20", "- " + a[i++]]);
-    else out.push(["bg-emerald-500/20", "+ " + b[j++]]);
+    if (i < a.length && j < b.length && a[i] === b[j]) out.push([i++, j++]);
+    else if (i < a.length && (j === b.length || t[i + 1][j] >= t[i][j + 1])) out.push([i++, null]);
+    else out.push([null, j++]);
   }
   return out;
 }
+
+const mode = ref("unified");
+try { mode.value = localStorage.getItem("diffMode") ?? "unified"; } catch {}
+function setMode(value) {
+  mode.value = value;
+  try { localStorage.setItem("diffMode", value); } catch {}
+}
+
+const RED = "bg-red-500/20", GREEN = "bg-emerald-500/20", EMPTY = "bg-slate-800/40";
+const diffs = computed(() => (props.changes ?? []).map((c) => {
+  const before = highlight(c.old_code), after = highlight(c.new_code);
+  const pairs = diffLines(c.old_code.split("\n"), c.new_code.split("\n"));
+  const unified = pairs.map(([i, j]) =>
+    j === null ? { sign: "-", cls: RED, tokens: before[i] } : i === null ? { sign: "+", cls: GREEN, tokens: after[j] } : { sign: " ", cls: "", tokens: after[j] });
+  // chia đôi: ghép khối xóa và khối thêm liền nhau thành từng hàng
+  const split = [];
+  let dels = [], adds = [];
+  const flush = () => {
+    for (let k = 0; k < Math.max(dels.length, adds.length); k++)
+      split.push([
+        { cls: k < dels.length ? RED : EMPTY, tokens: before[dels[k]] ?? [] },
+        { cls: k < adds.length ? GREEN : EMPTY, tokens: after[adds[k]] ?? [] },
+      ]);
+    dels = []; adds = [];
+  };
+  for (const [i, j] of pairs) {
+    if (j === null) dels.push(i);
+    else if (i === null) adds.push(j);
+    else { flush(); split.push([{ cls: "", tokens: before[i] }, { cls: "", tokens: after[j] }]); }
+  }
+  flush();
+  return { id: c.id, explanation: c.explanation, unified, split };
+}));
 </script>
 
 <template>
@@ -79,18 +142,32 @@ function diffLines(before, after) {
     <div class="flex items-center gap-3 border-b border-slate-800 px-4 py-2">
       <span class="truncate">{{ file }}</span>
       <span class="rounded bg-indigo-950 px-2 text-xs text-indigo-200">{{ changes ? "gợi ý sửa" : "file ảo" }} · không ghi vào dự án</span>
+      <span v-if="changes" class="ml-auto flex gap-1 rounded-lg border border-slate-700 p-1 font-sans text-xs">
+        <button v-for="(label, k) in { unified: 'Dọc', split: 'Chia đôi' }" :key="k" class="rounded px-2 py-0.5" :class="mode === k && 'bg-sky-900'" :aria-pressed="mode === k" @click="setMode(k)">{{ label }}</button>
+      </span>
       <button v-if="!changes" class="ml-auto rounded border border-slate-700 px-2 py-1 text-xs" @click="copy">Chép code</button>
     </div>
     <div v-if="changes" class="flex-1 overflow-auto p-4">
-      <div v-for="c in changes" :key="c.id" class="mb-6">
-        <p class="mb-2 font-sans text-slate-300">{{ c.explanation }}</p>
-        <div v-for="([cls, t], i) in diffLines(c.old_code, c.new_code)" :key="i" class="whitespace-pre-wrap" :class="cls">{{ t }}</div>
+      <div v-for="d in diffs" :key="d.id" class="mb-6 leading-6">
+        <p class="mb-2 font-sans text-slate-300">{{ d.explanation }}</p>
+        <template v-if="mode === 'unified'">
+          <div v-for="(r, i) in d.unified" :key="i" class="flex whitespace-pre-wrap" :class="r.cls">
+            <span class="w-5 shrink-0 select-none">{{ r.sign }}</span><CodeLine :tokens="r.tokens" @open="(f, l) => emit('open', f, l)" />
+          </div>
+        </template>
+        <div v-else class="grid grid-cols-2 rounded border border-slate-800">
+          <template v-for="(row, i) in d.split" :key="i">
+            <div v-for="(cell, side) in row" :key="side" class="min-w-0 px-2 break-words whitespace-pre-wrap" :class="[cell.cls, side === 0 && 'border-r border-slate-700']">
+              <CodeLine :tokens="cell.tokens" @open="(f, l) => emit('open', f, l)" />
+            </div>
+          </template>
+        </div>
       </div>
     </div>
     <div v-else class="flex-1 overflow-auto py-2 leading-6">
       <div v-for="(tokens, i) in lines" :key="file + i" class="flex whitespace-pre" :class="line === i + 1 && 'bg-sky-950'" :data-mark="line === i + 1 || null">
         <span class="w-12 shrink-0 pr-3 text-right text-slate-600 select-none">{{ i + 1 }}</span>
-        <span><template v-for="(tk, k) in tokens" :key="k"><span v-if="tk.to" class="group relative cursor-pointer underline decoration-dotted underline-offset-4 hover:bg-sky-900" :class="tk.cls" tabindex="0" @click="emit('open', tk.to.file, tk.to.line)" @keydown.enter="emit('open', tk.to.file, tk.to.line)">{{ tk.text }}<span class="pointer-events-none absolute bottom-full left-0 z-10 hidden rounded border border-slate-700 bg-slate-900 px-2 text-xs text-slate-200 group-hover:block group-focus:block">Nhảy đến nơi định nghĩa · {{ tk.to.file.split("/").pop() }}:{{ tk.to.line }}</span></span><span v-else :class="tk.cls">{{ tk.text }}</span></template></span>
+        <CodeLine :tokens="tokens" @open="(f, l) => emit('open', f, l)" />
         <span v-for="d in defs(i + 1)" :key="d.id" class="group/rel relative ml-6 cursor-help rounded bg-slate-800/70 px-2 text-xs text-slate-400" tabindex="0">← {{ relations(d.id)[0].items.length }} nơi gọi · → gọi {{ relations(d.id)[1].items.length }}
           <div class="absolute top-full left-0 z-20 hidden w-80 rounded-lg border border-slate-700 bg-slate-900 p-2 whitespace-normal shadow-xl group-hover/rel:block group-focus-within/rel:block">
             <div v-for="g in relations(d.id)" :key="g.label" class="mb-1">
