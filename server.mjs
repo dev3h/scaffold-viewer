@@ -1,4 +1,7 @@
+#!/usr/bin/env node
 import http from "node:http";
+import { watch } from "node:fs";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
@@ -95,7 +98,7 @@ function createMcp() {
 const DIST = fileURLToPath(new URL("./web/dist/", import.meta.url));
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css" };
 
-http.createServer(async (req, res) => {
+const server = http.createServer(async (req, res) => {
   try {
     // chỉ nhận request gọi đúng địa chỉ local (chống DNS rebinding)
     if (![`127.0.0.1:${PORT}`, `localhost:${PORT}`].includes(req.headers.host)) return res.writeHead(403).end();
@@ -155,4 +158,33 @@ http.createServer(async (req, res) => {
     if (!res.headersSent) res.writeHead(500);
     res.end();
   }
-}).listen(PORT, "127.0.0.1", () => console.log(`Scaffold Viewer: http://127.0.0.1:${PORT}`));
+});
+
+// --stdio: CLI agent tự khởi động tiến trình này. Stdout dành riêng cho MCP, log đi qua stderr.
+const stdio = process.argv.includes("--stdio");
+
+server.on("error", (err) => {
+  if (err.code !== "EADDRINUSE" || !stdio) {
+    console.error(err.message);
+    process.exit(1);
+  }
+  // tiến trình khác đang phục vụ trang xem; thử lại để thay thế khi nó tắt
+  setTimeout(() => server.listen(PORT, "127.0.0.1"), 3000).unref();
+});
+server.on("listening", () => console.error(`Scaffold Viewer: http://127.0.0.1:${PORT}`));
+
+// theo dõi thư mục để trang cập nhật cả khi file do tiến trình khác ghi
+for (const dir of [ROOT, CHANGES]) {
+  await fs.mkdir(dir, { recursive: true });
+  let timer;
+  watch(dir, { recursive: true }, () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => { for (const res of clients) res.write("data: {}\n\n"); }, 200);
+  }).unref();
+}
+
+server.listen(PORT, "127.0.0.1");
+if (stdio) {
+  await createMcp().connect(new StdioServerTransport());
+  process.stdin.on("end", () => process.exit(0));
+}
