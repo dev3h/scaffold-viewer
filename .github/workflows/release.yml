@@ -21,6 +21,8 @@ jobs:
           npm install
           npm run build
       - run: npm pack
+      - name: Gói phải có giao diện web
+        run: tar -tzf ./*.tgz | grep -q package/web/dist/index.html
       - run: gh release create "$GITHUB_REF_NAME" ./*.tgz --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
