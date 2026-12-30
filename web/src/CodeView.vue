@@ -87,7 +87,19 @@ watch([() => props.jump, lines], async () => {
   await nextTick();
   root.value?.querySelector("[data-mark]")?.scrollIntoView({ block: "center" });
 });
-const copy = () => navigator.clipboard.writeText(props.text);
+// copy kèm thông báo tự ẩn
+const toast = ref("");
+let timer;
+async function copy(value) {
+  try {
+    await navigator.clipboard.writeText(value);
+    toast.value = "Đã copy code";
+  } catch {
+    toast.value = "Không copy được, hãy chọn code và copy tay";
+  }
+  clearTimeout(timer);
+  timer = setTimeout(() => (toast.value = ""), 2000);
+}
 
 // diff theo dòng (LCS): mỗi mục là [chỉ số dòng cũ, chỉ số dòng mới]
 function diffLines(a, b) {
@@ -133,7 +145,7 @@ const diffs = computed(() => (props.changes ?? []).map((c) => {
     else { flush(); split.push([{ cls: "", tokens: before[i] }, { cls: "", tokens: after[j] }]); }
   }
   flush();
-  return { id: c.id, explanation: c.explanation, unified, split };
+  return { id: c.id, explanation: c.explanation, code: c.new_code, unified, split };
 }));
 </script>
 
@@ -145,11 +157,14 @@ const diffs = computed(() => (props.changes ?? []).map((c) => {
       <span v-if="changes" class="ml-auto flex gap-1 rounded-lg border border-slate-700 p-1 font-sans text-xs">
         <button v-for="(label, k) in { unified: 'Dọc', split: 'Chia đôi' }" :key="k" class="rounded px-2 py-0.5" :class="mode === k && 'bg-sky-900'" :aria-pressed="mode === k" @click="setMode(k)">{{ label }}</button>
       </span>
-      <button v-if="!changes" class="ml-auto rounded border border-slate-700 px-2 py-1 text-xs" @click="copy">Chép code</button>
+      <button v-if="!changes" class="ml-auto cursor-pointer rounded border border-slate-700 px-2 py-1 text-xs hover:bg-slate-800" @click="copy(text)">Copy code</button>
     </div>
     <div v-if="changes" class="flex-1 overflow-auto p-4">
       <div v-for="d in diffs" :key="d.id" class="mb-6 leading-6">
-        <p class="mb-2 font-sans text-slate-300">{{ d.explanation }}</p>
+        <div class="mb-2 flex items-start gap-3 font-sans">
+          <p class="flex-1 text-slate-300">{{ d.explanation }}</p>
+          <button class="shrink-0 cursor-pointer rounded border border-slate-700 px-2 py-1 text-xs hover:bg-slate-800" @click="copy(d.code)">Copy code mới</button>
+        </div>
         <template v-if="mode === 'unified'">
           <div v-for="(r, i) in d.unified" :key="i" class="flex whitespace-pre-wrap" :class="r.cls">
             <span class="w-5 shrink-0 select-none">{{ r.sign }}</span><CodeLine :tokens="r.tokens" @open="(f, l) => emit('open', f, l)" />
@@ -180,6 +195,9 @@ const diffs = computed(() => (props.changes ?? []).map((c) => {
           </div>
         </span>
       </div>
+    </div>
+    <div role="status" class="pointer-events-none fixed right-4 bottom-4 z-30 font-sans">
+      <div v-if="toast" class="rounded-lg border border-emerald-700 bg-emerald-950 px-4 py-2 text-sm text-emerald-200 shadow-xl">{{ toast }}</div>
     </div>
   </section>
 </template>
