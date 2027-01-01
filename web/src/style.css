@@ -3,3 +3,21 @@ body { @apply m-0 bg-[#050a18] text-slate-200; color-scheme: dark; }
 .flow { stroke-dasharray: 8 6; animation: flow .6s linear infinite; }
 @keyframes flow { to { stroke-dashoffset: -14; } }
 @media (prefers-reduced-motion: reduce) { .flow { animation: none; } }
+
+/* markdown preview */
+.md { font-size: 15px; line-height: 1.7; overflow-wrap: break-word; }
+.md > * { max-width: 80ch; }
+.md h1, .md h2, .md h3, .md h4 { font-weight: 700; color: #f8fafc; margin: 1.4em 0 .6em; line-height: 1.3; }
+.md h1 { font-size: 1.8em; } .md h2 { font-size: 1.4em; } .md h3 { font-size: 1.15em; }
+.md h1, .md h2 { border-bottom: 1px solid #1e293b; padding-bottom: .3em; }
+.md p, .md ul, .md ol, .md pre, .md table, .md blockquote { margin: .8em 0; }
+.md ul { list-style: disc; padding-left: 1.5em; } .md ol { list-style: decimal; padding-left: 1.5em; }
+.md a { color: #38bdf8; text-decoration: underline; }
+.md code { font-family: ui-monospace, monospace; font-size: .88em; background: #16213d; border-radius: 4px; padding: .1em .35em; }
+.md pre { background: #0c1326; border: 1px solid #1e293b; border-radius: 8px; padding: 12px; overflow-x: auto; }
+.md pre code { background: none; padding: 0; }
+.md table { display: block; overflow-x: auto; border-collapse: collapse; }
+.md th, .md td { border: 1px solid #334155; padding: 6px 10px; }
+.md th { background: #111b33; }
+.md blockquote { border-left: 3px solid #334155; padding-left: 12px; color: #94a3b8; }
+.md hr { border-color: #1e293b; margin: 1.5em 0; }

@@ -2,6 +2,8 @@
 import { computed, watch, nextTick, ref } from "vue";
 import { short } from "./util.js";
 import CodeLine from "./CodeLine.vue";
+import { marked } from "marked";
+import DOMPurify from "dompurify";
 
 const props = defineProps(["file", "files", "text", "graph", "line", "jump", "changes"]);
 const emit = defineEmits(["open"]);
@@ -122,6 +124,25 @@ function setMode(value) {
   try { localStorage.setItem("diffMode", value); } catch {}
 }
 
+// xem trước markdown; nội dung do AI tạo nên phải lọc HTML
+const isMd = computed(() => !props.changes && /\.(md|markdown)$/i.test(props.file));
+const mdMode = ref("code");
+try { mdMode.value = localStorage.getItem("mdMode") ?? "code"; } catch {}
+function setMdMode(value) {
+  mdMode.value = value;
+  try { localStorage.setItem("mdMode", value); } catch {}
+}
+const shown = computed(() => (isMd.value ? mdMode.value : "code"));
+const html = computed(() =>
+  // không cho tải ảnh hay gửi form ra ngoài
+  shown.value === "code" ? "" : DOMPurify.sanitize(marked.parse(props.text), { FORBID_TAGS: ["img", "style", "form"], FORBID_ATTR: ["style"] }));
+function openLink(ev) {
+  const a = ev.target.closest("a");
+  if (!a) return;
+  ev.preventDefault();
+  if (/^https?:/.test(a.getAttribute("href") ?? "")) window.open(a.href, "_blank", "noopener,noreferrer");
+}
+
 const RED = "bg-red-500/20", GREEN = "bg-emerald-500/20", EMPTY = "bg-slate-800/40";
 const diffs = computed(() => (props.changes ?? []).map((c) => {
   const before = highlight(c.old_code), after = highlight(c.new_code);
@@ -157,7 +178,10 @@ const diffs = computed(() => (props.changes ?? []).map((c) => {
       <span v-if="changes" class="ml-auto flex gap-1 rounded-lg border border-slate-700 p-1 font-sans text-xs">
         <button v-for="(label, k) in { unified: 'Dọc', split: 'Chia đôi' }" :key="k" class="rounded px-2 py-0.5" :class="mode === k && 'bg-sky-900'" :aria-pressed="mode === k" @click="setMode(k)">{{ label }}</button>
       </span>
-      <button v-if="!changes" class="ml-auto cursor-pointer rounded border border-slate-700 px-2 py-1 text-xs hover:bg-slate-800" @click="copy(text)">Copy code</button>
+      <span v-if="isMd" class="ml-auto flex gap-1 rounded-lg border border-slate-700 p-1 font-sans text-xs">
+        <button v-for="(label, k) in { code: 'Mã', split: 'Chia đôi', preview: 'Preview' }" :key="k" class="cursor-pointer rounded px-2 py-0.5" :class="mdMode === k && 'bg-sky-900'" :aria-pressed="mdMode === k" @click="setMdMode(k)">{{ label }}</button>
+      </span>
+      <button v-if="!changes" :class="!isMd && 'ml-auto'" class="cursor-pointer rounded border border-slate-700 px-2 py-1 text-xs hover:bg-slate-800" @click="copy(text)">Copy code</button>
     </div>
     <div v-if="changes" class="flex-1 overflow-auto p-4">
       <div v-for="d in diffs" :key="d.id" class="mb-6 leading-6">
@@ -179,8 +203,9 @@ const diffs = computed(() => (props.changes ?? []).map((c) => {
         </div>
       </div>
     </div>
-    <div v-else class="flex-1 overflow-auto py-2 leading-6">
-      <div v-for="(tokens, i) in lines" :key="file + i" class="flex whitespace-pre" :class="line === i + 1 && 'bg-sky-950'" :data-mark="line === i + 1 || null">
+    <div v-else class="flex min-h-0 flex-1">
+    <div v-if="shown !== 'preview'" class="min-w-0 flex-1 overflow-auto py-2 leading-6">
+      <div v-for="(tokens, i) in lines" :key="file + i" class="flex" :class="[isMd ? 'whitespace-pre-wrap' : 'whitespace-pre', line === i + 1 && 'bg-sky-950']" :data-mark="line === i + 1 || null">
         <span class="w-12 shrink-0 pr-3 text-right text-slate-600 select-none">{{ i + 1 }}</span>
         <CodeLine :tokens="tokens" @open="(f, l) => emit('open', f, l)" />
         <span v-for="d in defs(i + 1)" :key="d.id" class="group/rel relative ml-6 cursor-help rounded bg-slate-800/70 px-2 text-xs text-slate-400" tabindex="0">← {{ relations(d.id)[0].items.length }} nơi gọi · → gọi {{ relations(d.id)[1].items.length }}
@@ -195,6 +220,8 @@ const diffs = computed(() => (props.changes ?? []).map((c) => {
           </div>
         </span>
       </div>
+    </div>
+    <article v-if="shown !== 'code'" class="md min-w-0 flex-1 overflow-auto border-l border-slate-800 p-6 font-sans" v-html="html" @click="openLink"></article>
     </div>
     <div role="status" class="pointer-events-none fixed right-4 bottom-4 z-30 font-sans">
       <div v-if="toast" class="rounded-lg border border-emerald-700 bg-emerald-950 px-4 py-2 text-sm text-emerald-200 shadow-xl">{{ toast }}</div>

@@ -1,6 +1,6 @@
 {
   "name": "scaffold-viewer",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "type": "module",
   "bin": { "scaffold-viewer": "server.mjs" },
   "files": ["server.mjs", "graph.mjs", "php.mjs", "web/dist"],
